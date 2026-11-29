@@ -45,3 +45,23 @@ Projeto da matéria de sistemas distribuídos UFS, Cruel Market LTDA é uma hold
 - Server : verifica se o usuário mandou um método válido e faz o push websocket
 - Session : validação de identidade
 - User Data : saldo e quantos ativos o usuário tem
+
+## TODO melhorar esse readme MD
+
+## Observabilidade local
+
+A configuração de OpenTelemetry, Prometheus, Grafana e Jaeger fica em `app/observability/` e pode ser iniciada junto ao ambiente Docker Compose:
+
+```bash
+cd app
+GRAFANA_ADMIN_PASSWORD='defina-uma-senha-local' docker compose up -d jaeger otel-collector prometheus grafana
+docker compose up --build market-data gateway-1 gateway-2 order npcs
+```
+
+- Grafana: http://localhost:3001 (usuário `admin`; senha definida por `GRAFANA_ADMIN_PASSWORD`, padrão local `admin`). Dashboard: **CruelMarket | Operação P1**.
+- Jaeger: http://localhost:16686 para explorar traces.
+- Prometheus e endpoints OTLP não são publicados no host; a coleta ocorre pela rede Docker.
+
+A instrumentação Spring usa o Java agent OpenTelemetry nas imagens `gateway`, `order` e `npcs`; NestJS usa o SDK no serviço `market-data`. Traces são amostrados em 10% no Compose. Alterar `OTEL_TRACES_SAMPLER_ARG` para `1.0` apenas em testes locais de baixo volume. Métricas de negócio não usam ticker, usuário ou ID como atributo.
+
+> A stack de observabilidade pode ser executada isoladamente com `docker compose up grafana prometheus otel-collector jaeger`. O Compose completo ainda depende de diretórios/serviços da aplicação que não estão presentes em todos os checkouts.

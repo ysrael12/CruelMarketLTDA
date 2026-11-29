@@ -29,10 +29,11 @@ public class OrderService {
             durable = "true",
             arguments = @Argument(name = "x-queue-type", value = "quorum")))
     public synchronized void receberOrdem(Message msg) {
-		//faz a mensagem
+        long inicio = System.nanoTime();
+        String outcome = "invalid";
         String mensagem = new String(msg.getBody(), StandardCharsets.UTF_8)
                 .replace("\"", "").trim();
-        System.out.println("[MOTOR DA BOLSA] Recebido da fila: " + mensagem);
+        System.out.println("[MOTOR DA BOLSA] Recebido da fila");
 
         try {
             String[] partesUsuario = mensagem.split(":");
@@ -44,7 +45,10 @@ public class OrderService {
             int quantidade = Integer.parseInt(dados[2]);
             double preco = Double.parseDouble(dados[3]);
 
-            if (quantidade <= 0 || preco <= 0) return;
+            if (quantidade <= 0 || preco <= 0) {
+                outcome = "ignored";
+                return;
+            }
 
             Ordem novaOrdem = new Ordem(sequencia.incrementAndGet(), usuario, tipo, ativo, quantidade, preco);
 
@@ -56,12 +60,18 @@ public class OrderService {
                 vendas.add(novaOrdem);
                 vendas.sort(Comparator.comparingDouble((Ordem o) -> o.preco)
                         .thenComparingLong(o -> o.id));
+            } else {
+                outcome = "ignored";
+                return;
             }
 
             cruzarOrdens(ativo);
-
+            outcome = "accepted";
         } catch (Exception e) {
-            System.out.println("[ERRO] Formato invalido: " + mensagem);
+            outcome = "error";
+            System.out.println("[ERRO] Formato invalido");
+        } finally {
+            ObservabilityMetrics.order(outcome, (System.nanoTime() - inicio) / 1_000_000_000.0);
         }
     }
 
@@ -82,13 +92,17 @@ public class OrderService {
                     c.quantidade -= qtdNegociada;
                     v.quantidade -= qtdNegociada;
 
-                    System.out.println("[TRADE EXECUTADA!] Ativo: " + ativo);
-                    System.out.println("Comprador: " + c.usuario + " | Vendedor: " + v.usuario);
-                    System.out.println("Quantidade: " + qtdNegociada + " | Preco Executado: R$ " + precoExecucao);
+                    System.out.println("[TRADE EXECUTADA] negociação processada");
 
                     // Envia o resultado de volta
                     String eventoTrade = c.usuario + ";" + v.usuario + ";" + ativo + ";" + qtdNegociada + ";" + precoExecucao;
-                    rabbitTemplate.convertAndSend("trades.exchange", "", eventoTrade);
+                    try {
+                        rabbitTemplate.convertAndSend("trades.exchange", "", eventoTrade);
+                        ObservabilityMetrics.trade(qtdNegociada);
+                    } catch (RuntimeException erro) {
+                        ObservabilityMetrics.publishFailure("trades.exchange");
+                        throw erro;
+                    }
 
                     if (c.quantidade == 0) break;
                 }

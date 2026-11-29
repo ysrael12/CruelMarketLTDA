@@ -72,7 +72,6 @@ public class PonteTrades {
         String chave = particoes.chave(Nomes.TRADE_EXECUTED, ativo);
         rabbit.convertAndSend(Nomes.EXCHANGE_EVENTOS, chave, evento);
 
-        System.out.println("[" + host + "] [ponte] " + chave + " " + quantidade + "x " + ativo
-                + " a " + preco + " (" + comprador + " x " + vendedor + ")");
+        System.out.println("[" + host + "] [ponte] trade encaminhada");
     }
 }

@@ -62,27 +62,39 @@ public class ServicoNPC {
     /** Age: a cada rodada, cada agente escolhe um ativo do seu perfil e talvez envia uma ordem. */
     @Scheduled(initialDelayString = "${npc.atraso-inicial-ms:10000}", fixedDelayString = "${npc.intervalo-ms:3000}")
     public void rodada() {
-        for (AgenteNPC agente : agentes) {
-            List<AtivoInfo> candidatos = new ArrayList<>();
-            for (AtivoInfo ativo : ativos.values()) {
-                Double preco = precos.get(ativo.ticker());
-                if (preco != null && preco > LIMIAR_FALENCIA && agente.operaEm(ativo)) {
-                    candidatos.add(ativo);
+        long inicio = System.nanoTime();
+        String outcome = "success";
+        try {
+            for (AgenteNPC agente : agentes) {
+                List<AtivoInfo> candidatos = new ArrayList<>();
+                for (AtivoInfo ativo : ativos.values()) {
+                    Double preco = precos.get(ativo.ticker());
+                    if (preco != null && preco > LIMIAR_FALENCIA && agente.operaEm(ativo)) {
+                        candidatos.add(ativo);
+                    }
+                }
+                if (candidatos.isEmpty()) continue;
+
+                AtivoInfo escolhido = candidatos.get(random.nextInt(candidatos.size()));
+                Ordem ordem = agente.decidir(escolhido, precos.get(escolhido.ticker()));
+                if (ordem == null) continue;
+
+                ObservabilityMetrics.generated();
+                String mensagem = ordem.paraMensagem(agente.nome());
+                if (enviar) {
+                    rabbit.convertAndSend(FILA_ORDENS, mensagem);
+                    ObservabilityMetrics.published();
+                    System.out.println("[NPC] ordem enviada");
+                } else {
+                    ObservabilityMetrics.simulated();
+                    System.out.println("[NPC simulado] ordem gerada");
                 }
             }
-            if (candidatos.isEmpty()) continue; // ainda nao chegou preco desses ativos
-
-            AtivoInfo escolhido = candidatos.get(random.nextInt(candidatos.size()));
-            Ordem ordem = agente.decidir(escolhido, precos.get(escolhido.ticker()));
-            if (ordem == null) continue;
-
-            String mensagem = ordem.paraMensagem(agente.nome());
-            if (enviar) {
-                rabbit.convertAndSend(FILA_ORDENS, mensagem);
-                System.out.println("[NPC] " + mensagem);
-            } else {
-                System.out.println("[NPC simulado] " + mensagem);
-            }
+        } catch (RuntimeException erro) {
+            outcome = "error";
+            throw erro;
+        } finally {
+            ObservabilityMetrics.round((System.nanoTime() - inicio) / 1_000_000_000.0, outcome);
         }
     }
 

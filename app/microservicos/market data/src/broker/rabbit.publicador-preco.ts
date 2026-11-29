@@ -1,4 +1,5 @@
 import { Injectable, Logger } from "@nestjs/common";
+import { marketMetrics } from "../telemetry";
 import type { PublicadorPreco, EventoPreco } from "../domain/ports/PublicadorPreco";
 import { EXCHANGE_EVENTOS, PRICE_UPDATED } from "./nomes";
 import { Particoes } from "./particoes";
@@ -34,23 +35,29 @@ export class RabbitPublicadorPreco implements PublicadorPreco {
      * `price.updated.p{N}.{ativo}` que o gateway já assina (`price.updated.*.*`).
      */
     async publicar(evento: EventoPreco): Promise<void> {
-        const canal = this.conexao.canalAtual();
-        const chave = this.particoes.chave(PRICE_UPDATED, evento.ativo);
+        try {
+            const canal = this.conexao.canalAtual();
+            const chave = this.particoes.chave(PRICE_UPDATED, evento.ativo);
 
-        const publicado = canal.publish(
-            EXCHANGE_EVENTOS,
-            chave,
-            Buffer.from(JSON.stringify(evento)),
-            {
-                contentType: "application/json",
-                persistent: true,
-                messageId: `${evento.ativo}-${evento.sequencia}`,
-                timestamp: Math.floor(evento.timestamp / 1000),
-            },
-        );
+            const publicado = canal.publish(
+                EXCHANGE_EVENTOS,
+                chave,
+                Buffer.from(JSON.stringify(evento)),
+                {
+                    contentType: "application/json",
+                    persistent: true,
+                    messageId: `${evento.ativo}-${evento.sequencia}`,
+                    timestamp: Math.floor(evento.timestamp / 1000),
+                },
+            );
 
-        if (!publicado) {
-            await new Promise<void>((resolver) => canal.once("drain", () => resolver()));
+            if (!publicado) {
+                await new Promise<void>((resolver) => canal.once("drain", () => resolver()));
+            }
+            marketMetrics.price(evento.origem, "published");
+        } catch (erro) {
+            marketMetrics.price(evento.origem, "error");
+            throw erro;
         }
     }
 }
