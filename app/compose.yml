@@ -1,4 +1,64 @@
 services:
+  jaeger:
+    image: jaegertracing/all-in-one:1.76.0
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    expose:
+      - "4317"
+      - "4318"
+    ports:
+      - "127.0.0.1:16686:16686"
+    networks:
+      - mainServer
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.147.0
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./observability/otel-collector.yml:/etc/otelcol-contrib/config.yaml:ro
+    expose:
+      - "4317"
+      - "4318"
+      - "8889"
+      - "13133"
+    depends_on:
+      - jaeger
+    networks:
+      - mainServer
+
+  prometheus:
+    image: prom/prometheus:v3.10.0
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=7d"
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+    expose:
+      - "9090"
+    depends_on:
+      - otel-collector
+    networks:
+      - mainServer
+
+  grafana:
+    image: grafana/grafana:12.4.0
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "127.0.0.1:3001:3000"
+    volumes:
+      - ./observability/grafana-datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
+      - ./observability/grafana-dashboard-provider.yml:/etc/grafana/provisioning/dashboards/provider.yml:ro
+      - ./observability/dashboard.json:/var/lib/grafana/dashboards/cruelmarket.json:ro
+    depends_on:
+      - prometheus
+      - jaeger
+    networks:
+      - mainServer
+
   # Broker legado mantido durante a migração para preservar o estado atual.
   rabbitmq:
     image: rabbitmq:4-management
@@ -136,9 +196,18 @@ services:
       SPRING_RABBITMQ_HOST: rabbitmq-cluster-proxy
       SPRING_RABBITMQ_USERNAME: cruel
       SPRING_RABBITMQ_PASSWORD: cruel123
+      OTEL_SERVICE_NAME: gateway
+      OTEL_LOGS_EXPORTER: none
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_TRACES_SAMPLER: parentbased_traceidratio
+      OTEL_TRACES_SAMPLER_ARG: "0.1"
+      OTEL_PROPAGATORS: tracecontext,baggage
+      OTEL_SDK_DISABLED: "false"
     depends_on:
       rabbitmq-cluster-proxy:
         condition: service_healthy
+      otel-collector:
+        condition: service_started
     networks:
       - mainServer
 
@@ -150,9 +219,18 @@ services:
       SPRING_RABBITMQ_HOST: rabbitmq-cluster-proxy
       SPRING_RABBITMQ_USERNAME: cruel
       SPRING_RABBITMQ_PASSWORD: cruel123
+      OTEL_SERVICE_NAME: gateway
+      OTEL_LOGS_EXPORTER: none
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_TRACES_SAMPLER: parentbased_traceidratio
+      OTEL_TRACES_SAMPLER_ARG: "0.1"
+      OTEL_PROPAGATORS: tracecontext,baggage
+      OTEL_SDK_DISABLED: "false"
     depends_on:
       rabbitmq-cluster-proxy:
         condition: service_healthy
+      otel-collector:
+        condition: service_started
     networks:
       - mainServer
 
@@ -188,14 +266,46 @@ services:
     build: "./microservicos/order service"
     networks:
       - mainServer
-    depends_on:
-      rabbitmq-cluster-proxy:
-        condition: service_healthy
     environment:
       DB_URL: postgresql://user:123@bd-order-service:5432/order_service
       DB_USER: user
       DB_PASSWORD: "123"
       SPRING_RABBITMQ_HOST: rabbitmq-cluster-proxy
+      OTEL_SERVICE_NAME: order
+      OTEL_LOGS_EXPORTER: none
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_SAMPLER: parentbased_traceidratio
+      OTEL_TRACES_SAMPLER_ARG: "0.1"
+      OTEL_PROPAGATORS: tracecontext,baggage
+      OTEL_SDK_DISABLED: "false"
+    depends_on:
+      rabbitmq-cluster-proxy:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+
+  npcs:
+    build: ./microservicos/npcs
+    environment:
+      SPRING_RABBITMQ_HOST: rabbitmq-cluster-proxy
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: cruel
+      SPRING_RABBITMQ_PASSWORD: cruel123
+      OTEL_SERVICE_NAME: npcs
+      OTEL_LOGS_EXPORTER: none
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_TRACES_SAMPLER: parentbased_traceidratio
+      OTEL_TRACES_SAMPLER_ARG: "0.1"
+      OTEL_PROPAGATORS: tracecontext,baggage
+      OTEL_SDK_DISABLED: "false"
+    depends_on:
+      rabbitmq-cluster-proxy:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    networks:
+      - mainServer
 
   market-data:
     build: "./microservicos/market data"
@@ -208,6 +318,12 @@ services:
       PARTICOES: 4
       DB_PATH: /app/data/market.db
       TICK_MS: 1000
+      OTEL_SERVICE_NAME: market-data
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_SAMPLER: parentbased_traceidratio
+      OTEL_TRACES_SAMPLER_ARG: "0.1"
+      OTEL_PROPAGATORS: tracecontext,baggage
       SEED_MERCADO: ""
       DB_URL: postgresql://user:123@bd-market-data:5432/market_data
       DB_USER: user
@@ -224,6 +340,8 @@ services:
     depends_on:
       rabbitmq-cluster-proxy:
         condition: service_healthy
+      otel-collector:
+        condition: service_started
     networks:
       - mainServer
 

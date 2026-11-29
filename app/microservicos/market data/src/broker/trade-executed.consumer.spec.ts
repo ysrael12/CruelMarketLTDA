@@ -86,13 +86,17 @@ describe("TradeExecutedConsumer", () => {
 
         expect(chamadas.assertExchange).toContainEqual(["cruel.eventos", "topic", { durable: true }]);
         expect(chamadas.assertExchange).toContainEqual(["cruel.dlx", "direct", { durable: true }]);
-        expect(chamadas.assertQueue).toContainEqual(["cruel.dlq", { durable: true }]);
+        expect(chamadas.assertQueue).toContainEqual([
+            "cruel.dlq",
+            { durable: true, arguments: { "x-queue-type": "quorum" } },
+        ]);
         expect(chamadas.assertQueue).toContainEqual([
             "q.mercado",
             {
                 durable: true,
                 deadLetterExchange: "cruel.dlx",
                 deadLetterRoutingKey: "dead",
+                arguments: { "x-queue-type": "quorum" },
             },
         ]);
         expect(chamadas.bindQueue).toContainEqual(["cruel.dlq", "cruel.dlx", "dead"]);

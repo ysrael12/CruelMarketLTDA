@@ -1,0 +1,26 @@
+{
+  "uid": "cruelmarket-p1",
+  "title": "CruelMarket | Operação P1",
+  "tags": ["cruelmarket", "p1"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "time": { "from": "now-1h", "to": "now" },
+  "templating": { "list": [
+    { "name": "service", "label": "Serviço", "type": "query", "datasource": { "type": "prometheus", "uid": "prometheus" }, "query": "label_values({__name__=~\"http_server_request_duration_seconds_count|market_tick_processed_total|order_received_total|npc_orders_generated_total\"}, service_name)", "refresh": 1, "includeAll": true, "allValue": ".*", "current": { "text": "Todos", "value": "$__all" } }
+  ] },
+  "panels": [
+    { "id": 1, "type": "timeseries", "title": "Taxa de requisições HTTP", "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 }, "datasource": { "type": "prometheus", "uid": "prometheus" }, "targets": [{ "expr": "sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=~\"$service\"}[5m]))", "legendFormat": "{{service_name}}", "refId": "A" }] },
+    { "id": 2, "type": "timeseries", "title": "Latência HTTP p95 (s)", "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 }, "datasource": { "type": "prometheus", "uid": "prometheus" }, "targets": [{ "expr": "histogram_quantile(0.95, sum by (le, service_name) (rate(http_server_request_duration_seconds_bucket{service_name=~\"$service\"}[5m])))", "legendFormat": "{{service_name}}", "refId": "A" }] },
+    { "id": 3, "type": "timeseries", "title": "Erros HTTP 5xx/s", "gridPos": { "x": 0, "y": 8, "w": 8, "h": 8 }, "datasource": { "type": "prometheus", "uid": "prometheus" }, "targets": [{ "expr": "sum by (service_name) (rate(http_server_request_duration_seconds_count{service_name=~\"$service\",http_response_status_code=~\"5..\"}[5m]))", "legendFormat": "{{service_name}}", "refId": "A" }] },
+    { "id": 4, "type": "timeseries", "title": "Ticks de mercado", "gridPos": { "x": 8, "y": 8, "w": 8, "h": 8 }, "datasource": { "type": "prometheus", "uid": "prometheus" }, "targets": [{ "expr": "sum by (outcome, service_name) (rate(market_tick_processed_total{service_name=~\"$service\"}[5m]))", "legendFormat": "{{service_name}} / {{outcome}}", "refId": "A" }] },
+    { "id": 5, "type": "timeseries", "title": "Publicações de preço", "gridPos": { "x": 16, "y": 8, "w": 8, "h": 8 }, "datasource": { "type": "prometheus", "uid": "prometheus" }, "targets": [{ "expr": "sum by (origin, outcome, service_name) (rate(market_price_publications_total{service_name=~\"$service\"}[5m]))", "legendFormat": "{{service_name}} / {{origin}} / {{outcome}}", "refId": "A" }] },
+    { "id": 6, "type": "timeseries", "title": "Ordens recebidas", "gridPos": { "x": 0, "y": 16, "w": 8, "h": 8 }, "datasource": { "type": "prometheus", "uid": "prometheus" }, "targets": [{ "expr": "sum by (outcome, service_name) (rate(order_received_total{service_name=~\"$service\"}[5m]))", "legendFormat": "{{service_name}} / {{outcome}}", "refId": "A" }] },
+    { "id": 7, "type": "timeseries", "title": "Negociações processadas", "gridPos": { "x": 8, "y": 16, "w": 8, "h": 8 }, "datasource": { "type": "prometheus", "uid": "prometheus" }, "targets": [{ "expr": "sum by (outcome, service_name) (rate(market_trade_processed_total{service_name=~\"$service\"}[5m]))", "legendFormat": "{{service_name}} / {{outcome}}", "refId": "A" }] },
+    { "id": 8, "type": "timeseries", "title": "Mensagens consumidoras", "gridPos": { "x": 16, "y": 16, "w": 8, "h": 8 }, "datasource": { "type": "prometheus", "uid": "prometheus" }, "targets": [{ "expr": "sum by (messaging_destination_name, outcome, service_name) (rate(messaging_consumer_messages_total{service_name=~\"$service\"}[5m]))", "legendFormat": "{{service_name}} / {{messaging_destination_name}} / {{outcome}}", "refId": "A" }] },
+    { "id": 9, "type": "timeseries", "title": "Ordens geradas pelos NPCs", "gridPos": { "x": 0, "y": 24, "w": 8, "h": 8 }, "datasource": { "type": "prometheus", "uid": "prometheus" }, "targets": [{ "expr": "sum by (service_name) (rate(npc_orders_generated_total{service_name=~\"$service\"}[5m]))", "legendFormat": "{{service_name}}", "refId": "A" }] },
+    { "id": 10, "type": "timeseries", "title": "Memória JVM", "gridPos": { "x": 8, "y": 24, "w": 8, "h": 8 }, "datasource": { "type": "prometheus", "uid": "prometheus" }, "targets": [{ "expr": "sum by (service_name) (jvm_memory_used_bytes{service_name=~\"$service\"})", "legendFormat": "{{service_name}}", "refId": "A" }] },
+    { "id": 11, "type": "traces", "title": "Traces recentes", "gridPos": { "x": 16, "y": 24, "w": 8, "h": 10 }, "datasource": { "type": "jaeger", "uid": "jaeger" }, "targets": [{ "queryType": "search", "service": "market-data", "refId": "A" }] },
+    { "id": 12, "type": "timeseries", "title": "Ordens publicadas / simuladas por NPCs", "gridPos": { "x": 0, "y": 32, "w": 12, "h": 8 }, "datasource": { "type": "prometheus", "uid": "prometheus" }, "targets": [{ "expr": "sum by (service_name) (rate(npc_orders_published_total{service_name=~\"$service\"}[5m]))", "legendFormat": "publicadas", "refId": "A" }, { "expr": "sum by (service_name) (rate(npc_orders_simulated_total{service_name=~\"$service\"}[5m]))", "legendFormat": "simuladas", "refId": "B" }] }
+  ] }

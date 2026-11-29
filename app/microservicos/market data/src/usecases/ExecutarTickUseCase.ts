@@ -1,4 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common";
+import { marketMetrics } from "../telemetry";
 import { ATIVO_REPOSITORY } from "../domain/ports/AtivoRepository";
 import type { AtivoRepository } from "../domain/ports/AtivoRepository";
 import { OrigemPreco, PUBLICADOR_PRECO } from "../domain/ports/PublicadorPreco";
@@ -24,39 +25,52 @@ export class ExecutarTickUseCase {
      * apenas a publicação é omitida.
      */
     async executar(agora: Date = new Date()): Promise<EventoPreco[]> {
-        const publicados: EventoPreco[] = [];
+        const inicio = performance.now();
+        let outcome: "success" | "error" = "success";
+        try {
+            const publicados: EventoPreco[] = [];
 
-        for (const ativo of await this.ativos.listar()) {
-            if (!ativo.estaAtivo()) {
-                continue;
+            for (const ativo of await this.ativos.listar()) {
+                if (!ativo.estaAtivo()) {
+                    continue;
+                }
+
+                const precoAnterior = ativo.precoReferencia;
+                const faseAnterior = ativo.faseCiclo;
+                this.relogio.tick(ativo, agora);
+
+                const precoMudou = ativo.precoReferencia !== precoAnterior;
+                if (!precoMudou && ativo.faseCiclo === faseAnterior) {
+                    continue;
+                }
+
+                await this.ativos.salvar(ativo);
+                if (!precoMudou) {
+                    continue;
+                }
+                if (!this.publicador.disponivel()) {
+                    marketMetrics.price(OrigemPreco.TICK, "unavailable");
+                    continue;
+                }
+
+                const evento: EventoPreco = {
+                    ativo: ativo.ticker,
+                    preco: ativo.precoReferencia,
+                    origem: OrigemPreco.TICK,
+                    sequencia: this.sequencia.proxima(),
+                    timestamp: agora.getTime(),
+                };
+
+                await this.publicador.publicar(evento);
+                publicados.push(evento);
             }
 
-            const precoAnterior = ativo.precoReferencia;
-            const faseAnterior = ativo.faseCiclo;
-            this.relogio.tick(ativo, agora);
-
-            const precoMudou = ativo.precoReferencia !== precoAnterior;
-            if (!precoMudou && ativo.faseCiclo === faseAnterior) {
-                continue;
-            }
-
-            await this.ativos.salvar(ativo);
-            if (!precoMudou || !this.publicador.disponivel()) {
-                continue;
-            }
-
-            const evento: EventoPreco = {
-                ativo: ativo.ticker,
-                preco: ativo.precoReferencia,
-                origem: OrigemPreco.TICK,
-                sequencia: this.sequencia.proxima(),
-                timestamp: agora.getTime(),
-            };
-
-            await this.publicador.publicar(evento);
-            publicados.push(evento);
+            return publicados;
+        } catch (erro) {
+            outcome = "error";
+            throw erro;
+        } finally {
+            marketMetrics.tick(outcome, (performance.now() - inicio) / 1000);
         }
-
-        return publicados;
     }
 }

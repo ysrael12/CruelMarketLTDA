@@ -1,4 +1,5 @@
 import { Injectable, Logger } from "@nestjs/common";
+import { marketMetrics } from "../telemetry";
 import type { Channel, ConsumeMessage } from "amqplib";
 import type { EventoTrade } from "./EventoTrade";
 import { RegistrarNegociacaoUseCase } from "../usecases/RegistrarNegociacaoUseCase";
@@ -53,18 +54,24 @@ export class TradeExecutedConsumer {
             return; // consumo cancelado pelo broker
         }
 
+        const inicio = performance.now();
         try {
             const evento = this.lerMensagem(mensagem);
             const negociacao = await this.registrarNegociacao.executar(evento);
+            const duracao = (performance.now() - inicio) / 1000;
+            marketMetrics.trade(negociacao === null ? "inactive_asset" : "persisted", duracao);
 
             canal.ack(mensagem);
+            marketMetrics.consumer("ack", duracao);
 
             if (negociacao === null) {
                 this.logger.warn(`execução descartada: ativo ${evento.ativo} está falido`);
             }
-        } catch (erro) {
-            const motivo = erro instanceof Error ? erro.message : String(erro);
-            this.logger.error(`execução recusada (mensagem enviada para ${FILA_DLQ}): ${motivo}`);
+        } catch {
+            const duracao = (performance.now() - inicio) / 1000;
+            marketMetrics.trade("rejected", duracao);
+            marketMetrics.consumer("nack", duracao);
+            this.logger.error(`execução recusada (mensagem enviada para ${FILA_DLQ})`);
             canal.nack(mensagem, false, false);
         }
     }

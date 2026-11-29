@@ -1,0 +1,53 @@
+groups:
+  - name: cruelmarket-p1
+    rules:
+      - alert: MarketDataNoTicks
+        expr: absent_over_time(market_tick_processed_total{service_name="market-data"}[2m])
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Market-data não exporta ticks
+          description: Nenhuma métrica de tick foi recebida por pelo menos 2 minutos.
+
+      - alert: SpringServiceTelemetryMissing
+        expr: |
+          absent_over_time(jvm_memory_used_bytes{service_name="gateway"}[2m])
+          or absent_over_time(jvm_memory_used_bytes{service_name="order"}[2m])
+          or absent_over_time(jvm_memory_used_bytes{service_name="npcs"}[2m])
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Telemetria de um serviço Spring ausente
+          description: O serviço {{ $labels.service_name }} não exporta métricas JVM.
+
+      - alert: HttpP95High
+        expr: histogram_quantile(0.95, sum by (le, service_name) (rate(http_server_request_duration_seconds_bucket[5m]))) > 1
+        for: 5m
+        labels:
+          severity: info
+        annotations:
+          summary: Latência HTTP p95 acima de 1 segundo
+          description: Serviço {{ $labels.service_name }} excedeu o limite inicial de latência.
+
+      - alert: Http5xxRateHigh
+        expr: |
+          sum by (service_name) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m]))
+          /
+          clamp_min(sum by (service_name) (rate(http_server_request_duration_seconds_count[5m])), 0.2) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Taxa de erros HTTP 5xx acima de 5%
+          description: Serviço {{ $labels.service_name }} excedeu 5% de respostas 5xx por 5 minutos.
+
+      - alert: MarketTradeNack
+        expr: sum by (service_name) (rate(messaging_consumer_messages_total{outcome="nack"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Consumidor de trade está rejeitando mensagens
+          description: Verifique erros do consumer e DLQ para {{ $labels.service_name }}.
